@@ -2,10 +2,48 @@
 use serde_json::{json, Value};
 use std::path::Path;
 
+#[cfg(any(target_os = "linux", target_os = "macos", windows))]
+mod snapshot {
+    use sha2::{Digest, Sha256};
+    use std::io::{self, Read, Write};
+
+    const MAGIC: &[u8] = b"PORTAGE-HISTORY-1\n";
+    pub(super) fn invalid() -> io::Error {
+        io::Error::new(io::ErrorKind::InvalidData, "invalid or unsafe file")
+    }
+    pub(super) fn valid_id(id: &str) -> bool {
+        uuid::Uuid::parse_str(id).is_ok_and(|u| u.to_string() == id)
+    }
+    pub(super) fn read(mut file: impl Read) -> io::Result<Vec<u8>> {
+        let mut header = [0; MAGIC.len() + 32];
+        file.read_exact(&mut header)?;
+        if &header[..MAGIC.len()] != MAGIC {
+            return Err(invalid());
+        }
+        let mut data = Vec::new();
+        file.read_to_end(&mut data)?;
+        if Sha256::digest(&data).as_slice() != &header[MAGIC.len()..] {
+            return Err(invalid());
+        }
+        Ok(data)
+    }
+    pub(super) fn write(mut out: impl Write, data: &[u8]) -> io::Result<()> {
+        out.write_all(MAGIC)?;
+        out.write_all(&Sha256::digest(data))?;
+        out.write_all(data)
+    }
+}
+
+#[cfg(windows)]
+#[path = "history_windows.rs"]
+mod platform;
+
 #[cfg(any(target_os = "linux", target_os = "macos"))]
 mod platform {
-    use super::*;
-    use sha2::{Digest, Sha256};
+    use super::{
+        snapshot::{self, invalid, valid_id},
+        *,
+    };
     use std::{
         ffi::{CStr, CString, OsStr},
         fs::File,
@@ -17,11 +55,7 @@ mod platform {
         path::Component,
     };
 
-    const MAGIC: &[u8] = b"PORTAGE-HISTORY-1\n";
     type R<T> = io::Result<T>;
-    fn invalid() -> io::Error {
-        io::Error::new(io::ErrorKind::InvalidData, "invalid or unsafe file")
-    }
     fn c(s: &OsStr) -> R<CString> {
         CString::new(s.as_bytes()).map_err(|_| invalid())
     }
@@ -103,31 +137,18 @@ mod platform {
             }
         }
     }
-    fn valid_id(id: &str) -> bool {
-        uuid::Uuid::parse_str(id).is_ok_and(|u| u.to_string() == id)
-    }
     fn read_snapshot(dir: &File, id: &str) -> R<Vec<u8>> {
         if !valid_id(id) {
             return Err(invalid());
         }
-        let mut file = openat(
+        let file = openat(
             dir.as_raw_fd(),
             OsStr::new(id),
             libc::O_RDONLY | libc::O_NONBLOCK,
             0,
         )?;
         check_file(&file, true)?;
-        let mut header = vec![0; MAGIC.len() + 32];
-        file.read_exact(&mut header)?;
-        if &header[..MAGIC.len()] != MAGIC {
-            return Err(invalid());
-        }
-        let mut data = Vec::new();
-        file.read_to_end(&mut data)?;
-        if Sha256::digest(&data).as_slice() != &header[MAGIC.len()..] {
-            return Err(invalid());
-        }
-        Ok(data)
+        snapshot::read(file)
     }
     pub fn backup(store_path: &Path, source: &Path) -> R<String> {
         let (parent, name) = parent(source)?;
@@ -150,9 +171,7 @@ mod platform {
             0o600,
         )?;
         let result = (|| {
-            out.write_all(MAGIC)?;
-            out.write_all(&Sha256::digest(&data))?;
-            out.write_all(&data)?;
+            snapshot::write(&mut out, &data)?;
             out.sync_all()
         })();
         if result.is_err() {
@@ -221,7 +240,7 @@ mod platform {
 }
 
 pub fn run(action: &str, store: &Path, input: Option<&Path>, id: Option<&str>) -> (Value, i32) {
-    #[cfg(any(target_os = "linux", target_os = "macos"))]
+    #[cfg(any(target_os = "linux", target_os = "macos", windows))]
     {
         let result = match action {
             "backup" => platform::backup(store, input.unwrap())
@@ -237,7 +256,7 @@ pub fn run(action: &str, store: &Path, input: Option<&Path>, id: Option<&str>) -
             Err(_) => (json!({"schema_version": 1, "status": "history_error"}), 1),
         }
     }
-    #[cfg(not(any(target_os = "linux", target_os = "macos")))]
+    #[cfg(not(any(target_os = "linux", target_os = "macos", windows)))]
     {
         let _ = (action, store, input, id);
         (json!({"schema_version": 1, "status": "unsupported_os"}), 1)
