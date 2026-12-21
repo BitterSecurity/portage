@@ -1,6 +1,6 @@
 [package]
 name = "portage"
-version = "0.1.0"
+version = "0.2.0"
 edition = "2021"
 description = "Carry an AI coding-agent session from one harness to another and resume it natively."
 license = "MIT OR Apache-2.0"
