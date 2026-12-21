@@ -47,7 +47,7 @@ jobs:
           $result | ConvertTo-Json | Set-Content -Encoding utf8 native-result.json
       - name: Upload native result
         if: ${{ always() && steps.tests.outcome != '' }}
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: native-result-${{ matrix.os }}
           path: native-result.json
