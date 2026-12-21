@@ -49,6 +49,7 @@ Both are backed by research and real-install validation — see
 | Qwen Code    | ✅ | ✅ | synthetic round-trip |
 | Kimi Code    | ✅ | ✅ | synthetic round-trip |
 | Copilot CLI  | ✅ | —  | tolerant reader, unverified |
+| OMP          | ✅ | —  | v3 JSONL reader; synthetic fixtures |
 
 "real" = run against actual sessions on a live install, parsed block counts
 matched ground truth, and (Codex→Claude Code) `claude --resume` loaded the
@@ -77,13 +78,95 @@ cargo install --path .
 ## Usage
 
 ```sh
+portage doctor                         # offline installation report (JSON)
 portage harnesses                      # what's supported, and read/write caps
 portage list    --from codex           # sessions, newest first, with summaries
 portage find    --from codex "<words>" # ranked candidates for a description
 portage find    --from codex --latest  # the most recent session
 portage inspect <path>   --from codex  # parsed structure of one session
+portage diagnose <path> --from omp --format json # shareable offline diagnostics
+portage integrity <original> <converted> --from codex --to claude-code # JSON comparison
 portage convert <path>   --from codex --to claude-code --cwd "$PWD"
 ```
+
+### Installation diagnostics
+
+`portage doctor` prints a versioned, sanitized JSON report without accessing
+sessions, creating directories or database files, using the network, or running
+any discovered program. It reports the package version, build OS and
+architecture, SQLite version and an in-memory SQLite check. Its checks cover
+the running binary and the first executable `portage` found in PATH; paths and
+environment values are never printed. Duplicate PATH entries, an absent/empty
+PATH, a missing binary, or a PATH binary different from the running executable
+produce a warning. An inaccessible running binary or failing SQLite check
+produces a failure. Exit status is zero for pass or warning and nonzero for
+failure. The report's `schema_version` is 1; overall and per-check statuses are
+`pass`, `warn`, or `fail`.
+
+PATH selection is an approximation, not a shell lookup: it uses PATH order,
+Unix executable permission bits, and on Windows PATHEXT (or the standard
+defaults), without testing execution, shell aliases, platform execution policy,
+or Windows' other search locations. File permissions do not guarantee that the
+current user can execute a file. The report cannot prove harness availability,
+session compatibility, or a native resume.
+
+### Shareable diagnostics
+
+Run `portage diagnose <session-path> --from omp --format json` to produce an
+offline support report on stdout without writing, fetching, or sending anything.
+It reads the selected session through the source adapter; it never includes
+session content, identifiers, paths, timestamps, tool arguments or results,
+or adapter error messages. The opencode SQLite source is not supported by
+`diagnose`: its adapter may create database files or sidecars while reading,
+which would violate the no-writes contract. The report has `schema_version: 1` and a fixed
+`status`. Successful reports count messages, blocks, failed tool results,
+unmatched calls and results (matched by nonempty ID and multiplicity), queued inputs,
+and adapter-reported loss categories. `lossy_input` means the adapter reported
+at least one loss, not that every possible loss was detected. `media_present`
+is based on OMP's reported omitted images on the imported active branch; it is
+`null` for other adapters, where media presence is unknown. Inactive branches
+and content the adapter cannot recognize are not inspected for media.
+
+Failures also produce a sanitized report on stdout, with status
+`unsupported_source`, `source_error`, or `invalid_arguments`, and exit nonzero.
+The usual `--format toon|json|text` and `PORTAGE_FORMAT` apply; invalid format
+or unparseable format selection falls back to JSON. These reports omit details
+needed to identify an offending input, so investigate locally with `inspect`
+only when it is safe to expose the session.
+
+### Migration integrity report
+
+`portage integrity <original> <converted> --from <harness> --to <harness>`
+reads two existing session files and prints a sanitized, standalone JSON report.
+It never converts, writes, runs a target application, or sends data. It does not
+include paths, session identifiers, messages, tool arguments or adapter errors.
+The `--mode unknown|replay|handoff` option records your claim only; the default
+is `unknown` and provenance is not verified.
+
+The report compares each adapter's parsed intermediate representation (IR):
+message and block counts, adapter-reported loss counts, and positional role and
+content differences. `role_order_equal` means the role sequence is identical;
+`content_equal` compares the ordered block types and their text, tool names,
+arguments, results and error flags. Tool IDs, timestamps, session metadata and
+pending state are not compared. Positional mismatch counts do not align
+insertions or identify individual edits, so one inserted message can shift
+later comparisons. Neither equality nor an absence of reported loss proves the
+original format was fully understood or that a native resume works.
+
+Handoff intentionally summarizes and drops content; replay may add a resume
+preamble, and individual formats can omit or transform content. Differences
+therefore require interpretation, not automatic failure or a claim that a
+conversion is defective. Unrecognized input, format coverage, conversion
+provenance and native resume remain unknown or untested. The opencode SQLite
+adapter is unsupported on either side because its reader can create database
+files or sidecars. Other registered file readers are supported, but their
+private formats and platform behavior are not comprehensively verified.
+
+Schema version 1 uses `status: ok` and exit 0 for any completed comparison,
+including differences; exit 1 reports `unsupported_source`,
+`unsupported_target`, `source_error`, or `target_error`; exit 2 reports
+`invalid_arguments`. Errors contain no offending values. The command always
+emits JSON, independent of `PORTAGE_FORMAT`.
 
 ### Finding a session (even vaguely)
 
@@ -118,7 +201,7 @@ inspected, and doubles as the resume directory.
 
 ### Output format
 
-Every command renders the same way by default: **TOON** (Token-Oriented Object
+Commands other than `doctor` and `integrity` render the same way by default: **TOON** (Token-Oriented Object
 Notation, tab-delimited) — uniform tables at ~30–55% fewer tokens than JSON
 with equal retrieval accuracy, plus `[N]`/`{fields}` headers that make
 truncation detectable. `--format json` for scripts, `--format text` for plain
@@ -159,11 +242,25 @@ find → convert flow.
 
 ## Platforms
 
+OMP sessions are discovered under `~/.omp/agent/sessions`; set
+`PORTAGE_OMP_SESSIONS_DIR` to the sessions directory for a profile or custom
+location, or pass a JSONL path directly to `inspect` or `convert`. OMP is
+read-only; attachments and archived compressed sessions are not fetched.
+Import follows the recorded active branch and reports unsupported content as
+conversion losses. A malformed parent chain is rejected.
+
 Home-relative stores (Codex, Claude Code, Qwen, Kimi) resolve the same on Linux,
 WSL, macOS, and Windows via the OS home dir. opencode uses the OS data dir
 (`~/.local/share`, `~/Library/Application Support`, or `%APPDATA%`); set
 `PORTAGE_OPENCODE_DB` to override. Verified on WSL/Linux; macOS and
 native-Windows paths resolve per-OS but are not yet confirmed on-platform.
+
+The native CI matrix runs synthetic installation diagnostics, OMP and conversion integration tests on
+Linux, macOS, and Windows. Each completed test job uploads a
+`native-result-<runner>` JSON artifact with the checked-out git SHA, runner
+platform and architecture, package version, test scope, and outcome. Consult
+the artifacts for actual per-commit results; a configured runner is not itself
+proof of a passing run or of native resume in an installed harness.
 
 ## What doesn't transfer
 

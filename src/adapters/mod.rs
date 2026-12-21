@@ -6,6 +6,7 @@ pub mod codex;
 pub mod copilot;
 pub mod kimi;
 pub mod opencode;
+pub mod omp;
 pub mod qwen;
 
 use crate::harness::Adapter;
@@ -32,6 +33,7 @@ pub const SUPPORTED: &[(&str, bool, bool)] = &[
     ("qwen", true, true),
     ("kimi", true, true),
     ("opencode", true, true),
+    ("omp", true, false),
 ];
 
 pub fn by_name(name: &str) -> Result<Box<dyn Adapter>> {
@@ -53,6 +55,7 @@ pub fn by_name_with_root(name: &str, root: Option<PathBuf>) -> Result<Box<dyn Ad
         "qwen" | "qwen-code" => Box::new(qwen::Qwen::new_opt(root)),
         "kimi" | "kimi-code" => Box::new(kimi::Kimi::new_opt(root)),
         "opencode" => Box::new(opencode::OpenCode::new_opt(root)),
+        "omp" => Box::new(omp::Omp::new_opt(root)),
         other => return Err(anyhow!("unknown or unsupported harness: '{other}' (see `portage list`)")),
     })
 }
