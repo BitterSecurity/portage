@@ -6,6 +6,10 @@ use portage::ir::Block;
 use portage::output::{parse_format, render, Format};
 use portage::{convert, find};
 use serde_json::json;
+use std::collections::HashMap;
+
+mod doctor;
+mod integrity;
 
 #[derive(Parser)]
 #[command(
@@ -24,6 +28,8 @@ struct Cli {
 
 #[derive(Subcommand)]
 enum Cmd {
+    /// Report offline installation and PATH diagnostics as sanitized JSON.
+    Doctor,
     /// List sessions in a harness store (or across all readable harnesses).
     List {
         #[arg(long)]
@@ -55,6 +61,30 @@ enum Cmd {
         /// Output format: toon (default), json, text.
         #[arg(long, env = "PORTAGE_FORMAT", default_value = "toon")]
         format: String,
+    },
+    /// Produce a privacy-preserving offline diagnostic for one session.
+    Diagnose {
+        /// Local session file. OpenCode's writable database reader is not supported.
+        session: String,
+        #[arg(long)]
+        from: String,
+        /// Output format: toon (default), json, text.
+        #[arg(long, env = "PORTAGE_FORMAT", hide_env_values = true, default_value = "toon")]
+        format: String,
+    },
+    /// Compare two existing session files without writing either one.
+    Integrity {
+        /// Original session file.
+        original: String,
+        /// Converted session file.
+        converted: String,
+        #[arg(long)]
+        from: String,
+        #[arg(long)]
+        to: String,
+        /// Claimed conversion mode: unknown, replay, or handoff.
+        #[arg(long, default_value = "unknown")]
+        mode: String,
     },
     /// Convert a session from one harness into another and register it.
     ///
@@ -99,12 +129,61 @@ enum Cmd {
 }
 
 fn main() -> Result<()> {
-    match Cli::parse().cmd {
+    // Clap normally echoes invalid arguments. Never echo any diagnose input,
+    // including on parse errors.
+    let command = std::env::args_os().nth(1);
+    let diagnosing = command.as_ref().is_some_and(|arg| arg == "diagnose");
+    let doctoring = command.as_ref().is_some_and(|arg| arg == "doctor");
+    let comparing = command.as_ref().is_some_and(|arg| arg == "integrity");
+    let cli = match Cli::try_parse() {
+        Ok(cli) => cli,
+        Err(err) if doctoring && err.use_stderr() => {
+            println!("{}", json!({"schema_version": 1, "status": "fail",
+                "checks": [{"id": "invalid-arguments", "status": "fail"}]}));
+            std::process::exit(2);
+        }
+        Err(err) if comparing && err.use_stderr() => {
+            println!("{}", json!({"schema_version": 1, "status": "invalid_arguments"}));
+            std::process::exit(2);
+        }
+        Err(err) if diagnosing && err.use_stderr() => {
+            let fmt = diagnostic_requested_format();
+            print!("{}", render(&json!({"schema_version": 1, "status": "invalid_arguments"}), fmt));
+            std::process::exit(2);
+        }
+        Err(err) => err.exit(),
+    };
+    match cli.cmd {
+        Cmd::Doctor => {
+            let (payload, success) = doctor::report();
+            println!("{}", serde_json::to_string(&payload)?);
+            if !success { std::process::exit(1); }
+            Ok(())
+        }
         Cmd::List { from, format } => list(from, parse_format(&format)?),
         Cmd::Find { query, from, latest, limit, format } => {
             find_cmd(&from, &query.join(" "), latest, limit, parse_format(&format)?)
         }
         Cmd::Inspect { session, from, format } => inspect(&from, &session, parse_format(&format)?),
+        Cmd::Diagnose { session, from, format } => {
+            let fmt = match parse_format(&format) {
+                Ok(fmt) => fmt,
+                Err(_) => {
+                    print!("{}", render(&json!({"schema_version": 1, "status": "invalid_arguments"}), Format::Json));
+                    std::process::exit(2);
+                }
+            };
+            let (payload, success) = diagnose(&from, &session);
+            print!("{}", render(&payload, fmt));
+            if !success { std::process::exit(1); }
+            Ok(())
+        }
+        Cmd::Integrity { original, converted, from, to, mode } => {
+            let (payload, code) = integrity::report(&from, &original, &to, &converted, &mode);
+            println!("{}", payload);
+            if code != 0 { std::process::exit(code); }
+            Ok(())
+        }
         Cmd::Convert { session, from, to, mode, tail, match_query, latest, cwd, no_handshake, force, format } => {
             let src = adapters::by_name(&from)?;
             let dst = adapters::by_name(&to)?;
@@ -144,6 +223,87 @@ fn main() -> Result<()> {
             Ok(())
         }
     }
+}
+
+// Only select among known formats; never print the supplied argument.
+fn diagnostic_requested_format() -> Format {
+    let args: Vec<_> = std::env::args_os().collect();
+    let mut selected = std::env::var("PORTAGE_FORMAT").ok();
+    for (i, arg) in args.iter().enumerate() {
+        if arg == "--format" {
+            selected = args.get(i + 1).and_then(|v| v.to_str()).map(str::to_owned);
+        } else if let Some(value) = arg.to_str().and_then(|v| v.strip_prefix("--format=")) {
+            selected = Some(value.to_owned());
+        }
+    }
+    selected.as_deref().and_then(|s| parse_format(s).ok()).unwrap_or(Format::Json)
+}
+
+fn diagnose(from: &str, locator: &str) -> (serde_json::Value, bool) {
+    let adapter = match adapters::by_name(from) {
+        Ok(adapter) => adapter,
+        Err(_) => return (json!({"schema_version": 1, "status": "unsupported_source"}), false),
+    };
+    // The opencode reader opens SQLite read/write and can create a database or
+    // SQLite sidecars. Do not invoke it under the no-writes diagnostic contract.
+    if adapter.name() == "opencode" {
+        return (json!({"schema_version": 1, "status": "unsupported_source"}), false);
+    }
+    let session = match adapter.read(locator) {
+        Ok(session) => session,
+        Err(_) => return (json!({"schema_version": 1, "status": "source_error"}), false),
+    };
+
+    let (mut text, mut reasoning, mut calls, mut results, mut failed_results) = (0usize, 0, 0, 0, 0);
+    let mut call_counts: HashMap<&str, usize> = HashMap::new();
+    let mut result_counts: HashMap<&str, usize> = HashMap::new();
+    let (mut unidentified_calls, mut unidentified_results) = (0usize, 0usize);
+    for message in &session.messages {
+        for block in &message.blocks {
+            match block {
+                Block::Text { .. } => text += 1,
+                Block::Reasoning { .. } => reasoning += 1,
+                Block::ToolCall { id, .. } => {
+                    calls += 1;
+                    if id.is_empty() { unidentified_calls += 1; }
+                    else { *call_counts.entry(id).or_default() += 1; }
+                }
+                Block::ToolResult { call_id, is_error, .. } => {
+                    results += 1;
+                    failed_results += usize::from(*is_error);
+                    if call_id.is_empty() { unidentified_results += 1; }
+                    else { *result_counts.entry(call_id).or_default() += 1; }
+                }
+            }
+        }
+    }
+    let unmatched_calls: usize = unidentified_calls + call_counts.iter()
+        .map(|(id, n)| n.saturating_sub(*result_counts.get(id).unwrap_or(&0))).sum::<usize>();
+    let unmatched_results: usize = unidentified_results + result_counts.iter()
+        .map(|(id, n)| n.saturating_sub(*call_counts.get(id).unwrap_or(&0))).sum::<usize>();
+    // Only OMP's adapter explicitly reports omitted images. Other adapters do
+    // not provide enough information to determine media presence.
+    let media_present = if adapter.name() == "omp" {
+        Some(session.losses.iter().any(|loss| loss == "OMP: images and attachment data omitted (not fetched)"))
+    } else {
+        None
+    };
+    (json!({
+        "schema_version": 1,
+        "status": "ok",
+        "messages": session.messages.len(),
+        "text_blocks": text,
+        "reasoning_blocks": reasoning,
+        "tool_calls": calls,
+        "tool_results": results,
+        "failed_tool_results": failed_results,
+        "unmatched_tool_calls": unmatched_calls,
+        "unmatched_tool_results": unmatched_results,
+        "queued_inputs": session.pending.queued_input.len(),
+        "lossy_input": !session.losses.is_empty(),
+        "loss_categories": session.losses.len(),
+        "media_present": media_present,
+    }), true)
 }
 
 fn yn(b: bool) -> &'static str {
@@ -301,6 +461,7 @@ fn inspect(from: &str, locator: &str, fmt: Format) -> Result<()> {
         "created": s.created.clone().unwrap_or_default(),
         "messages": s.messages.len(),
         "blocks": { "text": text, "reasoning": reasoning, "tool_calls": calls, "tool_results": results },
+        "losses": s.losses,
     });
     print!("{}", render(&payload, fmt));
     Ok(())

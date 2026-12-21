@@ -50,7 +50,7 @@ pub fn run(
     }
 
     let mut raw = source.read(locator)?;
-    let mut report = ConversionReport::default();
+    let mut report = ConversionReport { notes: raw.losses.clone() };
 
     // The effective cwd (override wins) drives both the target registration
     // and the workspace context carried into the briefing/preamble.

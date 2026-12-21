@@ -22,6 +22,9 @@ pub struct Session {
     /// Open tool calls / queued input carried forward into a resume preamble.
     #[serde(default)]
     pub pending: Pending,
+    /// Source material that could not be represented in the IR.
+    #[serde(default)]
+    pub losses: Vec<String>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -82,6 +85,7 @@ impl Session {
             created: None,
             messages: Vec::new(),
             pending: Pending::default(),
+            losses: Vec::new(),
         }
     }
 

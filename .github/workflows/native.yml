@@ -1,0 +1,58 @@
+name: Native qualification
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  native:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest, macos-latest]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Run synthetic integration tests
+        id: tests
+        continue-on-error: true
+        run: cargo test --locked --test omp --test roundtrip --test doctor --test integrity
+      - name: Record native result
+        if: ${{ always() && steps.tests.outcome != '' }}
+        shell: pwsh
+        env:
+          TEST_OUTCOME: ${{ steps.tests.outcome }}
+        run: |
+          $versionLine = Get-Content Cargo.toml | Where-Object { $_ -match '^version\s*=\s*"([^"]+)"' } | Select-Object -First 1
+          if (-not $versionLine -or $versionLine -notmatch '^version\s*=\s*"([^"]+)"') { throw 'Package version unavailable' }
+          $version = $Matches[1]
+          $sha = (git rev-parse HEAD).Trim()
+          if ($LASTEXITCODE -ne 0 -or $sha -notmatch '^[0-9a-f]{40}$') { throw 'Checkout SHA unavailable' }
+          $result = [ordered]@{
+            schema_version = 1
+            git_sha = $sha
+            platform = $env:RUNNER_OS
+            architecture = $env:RUNNER_ARCH
+            version = $version
+            test_status = $env:TEST_OUTCOME
+            test_scope = 'cargo test --locked --test omp --test roundtrip --test doctor --test integrity'
+          }
+          $result | ConvertTo-Json | Set-Content -Encoding utf8 native-result.json
+      - name: Upload native result
+        if: ${{ always() && steps.tests.outcome != '' }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: native-result-${{ matrix.os }}
+          path: native-result.json
+          if-no-files-found: error
+      - name: Enforce test outcome
+        if: ${{ always() && steps.tests.outcome != 'success' }}
+        shell: pwsh
+        run: exit 1

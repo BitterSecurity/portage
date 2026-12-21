@@ -319,6 +319,73 @@ fn seed_opencode_store(root: &std::path::Path, seed_model: bool) {
 }
 
 #[test]
+fn native_cli_synthetic_session_to_private_store() {
+    use serde_json::{json, Value};
+    use std::{fs, process::Command};
+
+    let temp = tempfile::tempdir().unwrap();
+    let root = temp.path().join("private store 空 格");
+    let source_dir = root.join("sessions with spaces");
+    fs::create_dir_all(&source_dir).unwrap();
+    let source = source_dir.join("session 秘密.jsonl");
+    let cwd = root.join("workspace 空 格");
+    fs::create_dir_all(&cwd).unwrap();
+    let sensitive = "PRIVATE_SESSION_CONTENT_73";
+    let inactive = "INACTIVE_BRANCH_82";
+    let lines = [
+        json!({"type":"session","version":3,"id":"private-id","cwd":cwd.to_str().unwrap(),"title":"private-title"}),
+        json!({"type":"message","id":"root","parentId":null,"message":{"role":"user","content":sensitive}}),
+        json!({"type":"message","id":"active","parentId":"root","message":{"role":"assistant","content":"active text"}}),
+        json!({"type":"message","id":"other","parentId":"root","activeLeafId":"active","message":{"role":"user","content":inactive}}),
+    ];
+    fs::write(&source, lines.iter().map(Value::to_string).collect::<Vec<_>>().join("\r\n") + "\r\n").unwrap();
+    seed_opencode_store(&root, true);
+    let db = root.join(".local/share/opencode/opencode.db");
+    let run = |args: &[&std::ffi::OsStr]| {
+        let mut command = Command::new(env!("CARGO_BIN_EXE_portage"));
+        command.env_clear();
+        for name in ["PATH", "SYSTEMROOT", "WINDIR", "PATHEXT", "TEMP", "TMP"] {
+            if let Some(value) = std::env::var_os(name) {
+                command.env(name, value);
+            }
+        }
+        command.env("HOME", &root).env("USERPROFILE", &root)
+            .env("APPDATA", &root).env("LOCALAPPDATA", &root)
+            .env("XDG_CONFIG_HOME", &root).env("XDG_DATA_HOME", &root)
+            .env("PORTAGE_OMP_SESSIONS_DIR", &source_dir)
+            .env("PORTAGE_OPENCODE_DB", &db)
+            .env("GIT_CONFIG_NOSYSTEM", "1").args(args).output().unwrap()
+    };
+    let os = std::ffi::OsStr::new;
+    let diagnostic = run(&[os("diagnose"), source.as_os_str(), os("--from"), os("omp"), os("--format"), os("json")]);
+    assert!(diagnostic.status.success(), "{}", String::from_utf8_lossy(&diagnostic.stderr));
+    let report: Value = serde_json::from_slice(&diagnostic.stdout).unwrap();
+    assert_eq!(report["status"], "ok");
+    assert_eq!(report["messages"], 2);
+    let stdout = String::from_utf8(diagnostic.stdout).unwrap();
+    for private in [sensitive, inactive, "private-id", "private-title", source.to_str().unwrap(), cwd.to_str().unwrap()] {
+        assert!(!stdout.contains(private));
+        assert!(!String::from_utf8_lossy(&diagnostic.stderr).contains(private));
+    }
+    assert!(diagnostic.stderr.is_empty());
+
+    let converted = run(&[os("convert"), source.as_os_str(), os("--from"), os("omp"), os("--to"),
+        os("opencode"), os("--cwd"), cwd.as_os_str(), os("--mode"), os("replay"),
+        os("--no-handshake"), os("--format"), os("json")]);
+    assert!(converted.status.success(), "{}", String::from_utf8_lossy(&converted.stderr));
+    let result: Value = serde_json::from_slice(&converted.stdout).unwrap();
+    let id = result["target_session_id"].as_str().unwrap();
+    let conn = rusqlite::Connection::open(&db).unwrap();
+    let parts: Vec<String> = conn.prepare(
+        "SELECT part.data FROM part JOIN message ON part.message_id = message.id WHERE message.session_id = ?1 ORDER BY part.id"
+    ).unwrap().query_map([id], |row| row.get(0)).unwrap().collect::<rusqlite::Result<_>>().unwrap();
+    let contents = parts.join("\n");
+    assert!(contents.contains(sensitive));
+    assert!(contents.contains("active text"));
+    assert!(!contents.contains(inactive));
+}
+
+#[test]
 fn opencode_roundtrip_preserves_blocks_and_order() {
     let dir = tempfile::tempdir().unwrap();
     let root = dir.path().to_path_buf();
