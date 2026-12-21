@@ -72,6 +72,66 @@ mod supported {
     }
 
     #[test]
+    fn rejects_corrupt_and_linked_snapshots_before_creating_destination() {
+        let temp = TempDir::new().unwrap();
+        let d = temp.path().canonicalize().unwrap();
+        let store = d.join("store");
+        let source = d.join("source");
+        fs::write(&source, b"synthetic").unwrap();
+
+        let (_, report, _) = run(&["backup", "--store", s(&store), s(&source)]);
+        let id = report["id"].as_str().unwrap();
+        let snapshot = store.join(id);
+        let original = fs::read(&snapshot).unwrap();
+        let mut wrong_magic = original.clone();
+        wrong_magic[0] ^= 1;
+
+        for bytes in [
+            &original[..0],
+            &original[..original.len() - 1],
+            wrong_magic.as_slice(),
+        ] {
+            fs::write(&snapshot, bytes).unwrap();
+            let destination = d.join("recovery");
+            assert_ne!(
+                run(&["restore", "--store", s(&store), id, s(&destination)]).0,
+                0
+            );
+            assert!(!destination.exists());
+        }
+
+        fs::remove_file(&snapshot).unwrap();
+        symlink(&source, &snapshot).unwrap();
+        let destination = d.join("linked-recovery");
+        assert_ne!(
+            run(&["restore", "--store", s(&store), id, s(&destination)]).0,
+            0
+        );
+        assert!(!destination.exists());
+        assert_eq!(fs::read(&source).unwrap(), b"synthetic");
+    }
+
+    #[test]
+    fn rejects_unsafe_store_permissions_for_list_and_restore() {
+        let temp = TempDir::new().unwrap();
+        let d = temp.path().canonicalize().unwrap();
+        let store = d.join("store");
+        let source = d.join("source");
+        fs::write(&source, b"synthetic").unwrap();
+        let (_, report, _) = run(&["backup", "--store", s(&store), s(&source)]);
+        let id = report["id"].as_str().unwrap();
+        fs::set_permissions(&store, fs::Permissions::from_mode(0o755)).unwrap();
+
+        assert_ne!(run(&["list", "--store", s(&store)]).0, 0);
+        let destination = d.join("recovery");
+        assert_ne!(
+            run(&["restore", "--store", s(&store), id, s(&destination)]).0,
+            0
+        );
+        assert!(!destination.exists());
+    }
+
+    #[test]
     fn rejects_links_unsafe_stores_and_traversal_without_disclosure() {
         // On macOS the system temporary directory may be under the /var symlink.
         let temp = TempDir::new().unwrap();
@@ -158,7 +218,98 @@ mod supported {
     }
 }
 
-#[cfg(not(any(target_os = "linux", target_os = "macos")))]
+#[cfg(windows)]
+#[test]
+fn windows_private_roundtrip_and_unsafe_paths() {
+    use std::{fs, path::Path, process::Command};
+    let temp = tempfile::tempdir().unwrap();
+    let root = temp.path();
+    let store = root.join("private store");
+    let src = root.join("source");
+    let dest = root.join("restored");
+    fs::write(&src, b"synthetic PRIVATE_CONVERSATION").unwrap();
+    let run = |verb: &str, dir: &Path, id: Option<&str>, path: Option<&Path>| {
+        let output = Command::new(env!("CARGO_BIN_EXE_portage"))
+            .args(["history", verb, "--store"])
+            .arg(dir)
+            .args(id)
+            .args(path)
+            .output()
+            .unwrap();
+        assert!(output.stderr.is_empty());
+        let text = String::from_utf8(output.stdout).unwrap();
+        assert!(!text.contains("PRIVATE_CONVERSATION") && !text.contains("private store"));
+        let report: serde_json::Value = serde_json::from_str(&text).unwrap();
+        assert_eq!(output.status.success(), report["status"] == "ok");
+        report
+    };
+    let backup = run("backup", &store, None, Some(&src));
+    let id = backup["id"].as_str().expect("backup failed");
+    assert_eq!(
+        run("list", &store, None, None)["ids"],
+        serde_json::json!([id])
+    );
+    assert_eq!(
+        run("restore", &store, Some(id), Some(&dest))["status"],
+        "ok"
+    );
+    assert_eq!(fs::read(&dest).unwrap(), fs::read(&src).unwrap());
+    assert_eq!(
+        run("restore", &store, Some(id), Some(&dest))["status"],
+        "history_error"
+    );
+    assert_eq!(run("list", root, None, None)["status"], "history_error");
+    let link = root.join("junction");
+    assert!(Command::new("cmd")
+        .args(["/D", "/C", "mklink", "/J"])
+        .arg(&link)
+        .arg(&store)
+        .status()
+        .unwrap()
+        .success());
+    assert_eq!(run("list", &link, None, None)["status"], "history_error");
+    assert_eq!(
+        run("backup", &store, None, Some(&link.join(id)))["status"],
+        "history_error"
+    );
+    assert_eq!(
+        run("backup", &store, None, Some(&root.join("source:stream")))["status"],
+        "history_error"
+    );
+    assert_eq!(
+        run(
+            "backup",
+            &store,
+            None,
+            Some(&store.join("..").join("source"))
+        )["status"],
+        "history_error"
+    );
+    let copy = root.join("copy");
+    let linked = root.join("linked");
+    let snapshot = store.join(id);
+    fs::hard_link(&snapshot, &linked).unwrap();
+    assert_eq!(
+        run("restore", &store, Some(id), Some(&copy))["status"],
+        "history_error"
+    );
+    fs::remove_file(linked).unwrap();
+    fs::write(&snapshot, b"corrupt").unwrap();
+    assert_eq!(
+        run("restore", &store, Some(id), Some(&copy))["status"],
+        "history_error"
+    );
+    assert!(!copy.exists());
+    assert!(Command::new("icacls")
+        .arg(&store)
+        .args(["/grant", "*S-1-1-0:(R)"])
+        .status()
+        .unwrap()
+        .success());
+    assert_eq!(run("list", &store, None, None)["status"], "history_error");
+}
+
+#[cfg(not(any(target_os = "linux", target_os = "macos", windows)))]
 #[test]
 fn reports_unsupported_platform() {
     let output = std::process::Command::new(env!("CARGO_BIN_EXE_portage"))

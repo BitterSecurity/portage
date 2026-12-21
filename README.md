@@ -176,6 +176,13 @@ Backups are not encrypted; protect and dispose of the store accordingly.
 Concurrent changes to the source can produce an inconsistent snapshot; back up
 a quiescent file. Files are loaded into memory during backup and recovery.
 
+Windows supports the same commands on local, persistent-ACL volumes. Let
+`history backup` create its store. The store, snapshots and restored files use
+a protected, current-user-only access list. Inherited or extra permissions,
+junctions, other reparse points, alternate streams, network paths and `..`
+are rejected. Use an ordinary drive path or a relative path on a local drive.
+As on Unix, snapshots are plaintext and restores never overwrite existing files.
+
 Commands output JSON with a status and, on backup/list, opaque snapshot IDs;
 they never print file contents or paths. `history_error` is deliberately generic;
 invalid arguments exit 2, other failures exit 1. Other operating systems report
