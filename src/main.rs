@@ -10,6 +10,7 @@ use std::collections::HashMap;
 
 mod doctor;
 mod integrity;
+mod history;
 
 #[derive(Parser)]
 #[command(
@@ -30,6 +31,11 @@ struct Cli {
 enum Cmd {
     /// Report offline installation and PATH diagnostics as sanitized JSON.
     Doctor,
+    /// Explicitly back up, list, or recover local conversation files.
+    History {
+        #[command(subcommand)]
+        action: HistoryAction,
+    },
     /// List sessions in a harness store (or across all readable harnesses).
     List {
         #[arg(long)]
@@ -128,6 +134,16 @@ enum Cmd {
     Harnesses,
 }
 
+#[derive(Subcommand)]
+enum HistoryAction {
+    /// Save one explicitly selected conversation file.
+    Backup { #[arg(long)] store: std::path::PathBuf, source: std::path::PathBuf },
+    /// List snapshot IDs in a private store.
+    List { #[arg(long)] store: std::path::PathBuf },
+    /// Recover a verified snapshot to a new file.
+    Restore { #[arg(long)] store: std::path::PathBuf, id: String, destination: std::path::PathBuf },
+}
+
 fn main() -> Result<()> {
     // Clap normally echoes invalid arguments. Never echo any diagnose input,
     // including on parse errors.
@@ -135,11 +151,16 @@ fn main() -> Result<()> {
     let diagnosing = command.as_ref().is_some_and(|arg| arg == "diagnose");
     let doctoring = command.as_ref().is_some_and(|arg| arg == "doctor");
     let comparing = command.as_ref().is_some_and(|arg| arg == "integrity");
+    let history_command = command.as_ref().is_some_and(|arg| arg == "history");
     let cli = match Cli::try_parse() {
         Ok(cli) => cli,
         Err(err) if doctoring && err.use_stderr() => {
             println!("{}", json!({"schema_version": 1, "status": "fail",
                 "checks": [{"id": "invalid-arguments", "status": "fail"}]}));
+            std::process::exit(2);
+        }
+        Err(err) if history_command && err.use_stderr() => {
+            println!("{}", json!({"schema_version": 1, "status": "invalid_arguments"}));
             std::process::exit(2);
         }
         Err(err) if comparing && err.use_stderr() => {
@@ -154,6 +175,16 @@ fn main() -> Result<()> {
         Err(err) => err.exit(),
     };
     match cli.cmd {
+        Cmd::History { action } => {
+            let (payload, code) = match action {
+                HistoryAction::Backup { store, source } => history::run("backup", &store, Some(&source), None),
+                HistoryAction::List { store } => history::run("list", &store, None, None),
+                HistoryAction::Restore { store, id, destination } => history::run("restore", &store, Some(&destination), Some(&id)),
+            };
+            println!("{}", payload);
+            if code != 0 { std::process::exit(code); }
+            Ok(())
+        }
         Cmd::Doctor => {
             let (payload, success) = doctor::report();
             println!("{}", serde_json::to_string(&payload)?);
