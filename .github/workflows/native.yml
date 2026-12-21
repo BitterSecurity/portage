@@ -23,7 +23,7 @@ jobs:
       - name: Run synthetic integration tests
         id: tests
         continue-on-error: true
-        run: cargo test --locked --test omp --test roundtrip --test doctor --test integrity
+        run: cargo test --locked --test omp --test roundtrip --test doctor --test integrity --test history
       - name: Record native result
         if: ${{ always() && steps.tests.outcome != '' }}
         shell: pwsh
@@ -42,7 +42,7 @@ jobs:
             architecture = $env:RUNNER_ARCH
             version = $version
             test_status = $env:TEST_OUTCOME
-            test_scope = 'cargo test --locked --test omp --test roundtrip --test doctor --test integrity'
+            test_scope = 'cargo test --locked --test omp --test roundtrip --test doctor --test integrity --test history'
           }
           $result | ConvertTo-Json | Set-Content -Encoding utf8 native-result.json
       - name: Upload native result

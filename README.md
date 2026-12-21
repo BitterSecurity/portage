@@ -72,8 +72,24 @@ sources. Adding a harness is one `reader` + `writer` (+ `registrar`).
 ## Install
 
 ```sh
-cargo install --path .
+cargo install --locked --path .
 ```
+
+For a published build, download the ZIP for your OS and CPU plus `SHA256SUMS`
+and `provenance.jsonl` from the same GitHub release. Obtain the reviewed commit
+from the release tag independently. Before extracting, use a recent GitHub CLI:
+
+```sh
+gh attestation verify "$ARCHIVE" --bundle provenance.jsonl --repo BitterSecurity/portage \
+  --source-ref refs/heads/main --source-digest "$REVIEWED_COMMIT" \
+  --signer-workflow BitterSecurity/portage/.github/workflows/distribution.yml
+```
+
+Extract into a new directory. On Unix, run `chmod +x portage`. Place the binary
+on PATH and run `portage doctor`. The distribution workflow tests an isolated
+install, uninstall and extraction on Linux, Windows and macOS. Only an explicit
+dispatch on the reviewed main commit can publish a new GitHub version. Native
+checks must pass first. These are not Apple notarization or Windows code signatures.
 
 ## Usage
 
@@ -133,6 +149,38 @@ The usual `--format toon|json|text` and `PORTAGE_FORMAT` apply; invalid format
 or unparseable format selection falls back to JSON. These reports omit details
 needed to identify an offending input, so investigate locally with `inspect`
 only when it is safe to expose the session.
+
+### Local conversation history
+
+History is opt-in: it never discovers or automatically collects sessions. Select
+only standalone conversation files, not authentication files, credentials,
+databases, or live multi-file stores. The command copies bytes without parsing
+or redacting them; conversations themselves can contain secrets. Choose a
+secure location with a pre-existing parent directory:
+
+```sh
+portage history backup --store /secure/parent/portage-history /path/to/conversation.jsonl
+portage history list --store /secure/parent/portage-history
+portage history restore --store /secure/parent/portage-history <snapshot-id> /path/to/new-file.jsonl
+```
+
+On Linux and macOS, the store is created with owner-only permissions, and an
+existing store must be owned by the current user and inaccessible to group and
+others. Snapshots and recovered files are owner-only. Path components must not
+be symbolic links or `..`; source and snapshot files must be regular files
+with no hard links. Restoration creates a new file and refuses to overwrite
+anything. Snapshot SHA-256 is verified before a destination is created; it
+detects accidental corruption, not malicious edits by someone who can modify
+the private store. A failed destination write can leave a partial new file.
+Backups are not encrypted; protect and dispose of the store accordingly.
+Concurrent changes to the source can produce an inconsistent snapshot; back up
+a quiescent file. Files are loaded into memory during backup and recovery.
+
+Commands output JSON with a status and, on backup/list, opaque snapshot IDs;
+they never print file contents or paths. `history_error` is deliberately generic;
+invalid arguments exit 2, other failures exit 1. Other operating systems report
+`unsupported_os`. There is no deletion or retention policy: manage the private
+store yourself.
 
 ### Migration integrity report
 
@@ -201,7 +249,7 @@ inspected, and doubles as the resume directory.
 
 ### Output format
 
-Commands other than `doctor` and `integrity` render the same way by default: **TOON** (Token-Oriented Object
+Commands other than `doctor`, `integrity`, and `history` render the same way by default: **TOON** (Token-Oriented Object
 Notation, tab-delimited) — uniform tables at ~30–55% fewer tokens than JSON
 with equal retrieval accuracy, plus `[N]`/`{fields}` headers that make
 truncation detectable. `--format json` for scripts, `--format text` for plain
