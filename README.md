@@ -1,14 +1,26 @@
-# portage
+<!-- One drawing in adjoining slices, made by art/projects.js in BitterSecurity/.github. Keep the tags touching: whitespace between slices shows up as gaps. -->
+<p align="center"
+><a href="#install"><picture><source media="(max-width: 760px)" srcset="assets/readme/portage-hero-compact.webp"><img align="top" src="assets/readme/portage-hero.webp" width="100%" alt="portage by Bitter Security. Released. Move an AI coding session from one tool to another, and resume it there."></picture></a
+><a href="#install"><picture><source media="(max-width: 760px)" srcset="assets/readme/portage-nav-install-compact.webp"><img align="top" src="assets/readme/portage-nav-install.webp" width="20%" alt="Install"></picture></a
+><a href="https://github.com/BitterSecurity/portage/releases/latest"><picture><source media="(max-width: 760px)" srcset="assets/readme/portage-nav-releases-compact.webp"><img align="top" src="assets/readme/portage-nav-releases.webp" width="20%" alt="Releases"></picture></a
+><a href="docs/superpowers/specs"><picture><source media="(max-width: 760px)" srcset="assets/readme/portage-nav-design-compact.webp"><img align="top" src="assets/readme/portage-nav-design.webp" width="20%" alt="Design"></picture></a
+><a href="skill/portage/SKILL.md"><picture><source media="(max-width: 760px)" srcset="assets/readme/portage-nav-skill-compact.webp"><img align="top" src="assets/readme/portage-nav-skill.webp" width="20%" alt="Skill"></picture></a
+><a href="https://discord.gg/TZUYsZgrRG"><picture><source media="(max-width: 760px)" srcset="assets/readme/portage-nav-discord-compact.webp"><img align="top" src="assets/readme/portage-nav-discord.webp" width="20%" alt="Discord"></picture></a
+><a href="#why-its-not-just-a-file-copy"><picture><source media="(max-width: 760px)" srcset="assets/readme/portage-about-compact.webp"><img align="top" src="assets/readme/portage-about.webp" width="100%" alt="Hit a limit in one tool? Continue in another. portage finds the session, converts it and writes it into the other tool. One static binary, no API keys, and nothing leaves your machine."></picture></a
+><a href="#quick-start"><picture><source media="(max-width: 760px)" srcset="assets/readme/portage-start-compact.webp"><img align="top" src="assets/readme/portage-start.webp" width="100%" alt="Two commands: find the session, then convert it. They can be copied from the text below."></picture></a
+><a href="#status"><picture><source media="(max-width: 760px)" srcset="assets/readme/portage-tools-compact.webp"><img align="top" src="assets/readme/portage-tools.webp" width="100%" alt="Reads from and writes to Claude Code, Codex CLI, opencode, Qwen Code and Kimi Code. Reads from Copilot CLI and OMP. Verification differs per tool."></picture></a
+><a href="#why-its-not-just-a-file-copy"><picture><source media="(max-width: 760px)" srcset="assets/readme/portage-how-compact.webp"><img align="top" src="assets/readme/portage-how.webp" width="100%" alt="More than a copy"></picture></a
+><a href="#modes"><picture><source media="(max-width: 760px)" srcset="assets/readme/portage-handoff-compact.webp"><img align="top" src="assets/readme/portage-handoff.webp" width="50%" alt="A short handoff: by default the next agent gets the task, files touched, commands run and recent turns"></picture></a
+><a href="#modes"><picture><source media="(max-width: 760px)" srcset="assets/readme/portage-replay-compact.webp"><img align="top" src="assets/readme/portage-replay.webp" width="50%" alt="Or the full replay: carry every message one to one, for archives and debugging"></picture></a
+><a href="#workspace-context"><picture><source media="(max-width: 760px)" srcset="assets/readme/portage-workspace-compact.webp"><img align="top" src="assets/readme/portage-workspace.webp" width="50%" alt="Workspace included: the branch, uncommitted files and recent commits travel with the session"></picture></a
+><a href="#what-doesnt-transfer"><picture><source media="(max-width: 760px)" srcset="assets/readme/portage-losses-compact.webp"><img align="top" src="assets/readme/portage-losses.webp" width="50%" alt="Losses are reported: anything that cannot be carried over is listed, not silently dropped"></picture></a
+><a href="https://github.com/BitterSecurity/.github/blob/main/CONTRIBUTING.md"><picture><source media="(max-width: 760px)" srcset="assets/readme/portage-contribute-compact.webp"><img align="top" src="assets/readme/portage-contribute.webp" width="33.333%" alt="Contribute"></picture></a
+><a href="https://github.com/BitterSecurity/portage/security/policy"><picture><source media="(max-width: 760px)" srcset="assets/readme/portage-report-compact.webp"><img align="top" src="assets/readme/portage-report.webp" width="33.333%" alt="Report a vulnerability"></picture></a
+><a href="https://github.com/BitterSecurity/portage/releases/latest"><picture><source media="(max-width: 760px)" srcset="assets/readme/portage-releases-compact.webp"><img align="top" src="assets/readme/portage-releases.webp" width="33.333%" alt="Releases"></picture></a
+><a href="LICENSE-MIT"><picture><source media="(max-width: 760px)" srcset="assets/readme/portage-legal-compact.webp"><img align="top" src="assets/readme/portage-legal.webp" width="100%" alt="Sessions can contain secrets. Handle converted files and backups with care. MIT or Apache-2.0."></picture></a
+></p>
 
-**Carry an AI coding-agent session from one harness to another — and resume it
-natively on the other side.**
-
-You hit a wall in one tool: a quota limit, a bug the other model debugs better,
-a teammate on a different agent. Today you re-explain everything. `portage`
-finds the session you mean, converts it, and writes it into the target tool's
-own store so its `--resume` lists and continues it.
-
-> The name is the act of carrying a canoe overland between two rivers.
+## Quick start
 
 ```sh
 # From Claude Code, continue a Codex session you described from memory:
@@ -20,9 +32,43 @@ portage convert --from codex --to claude-code --match "login encryption" --cwd "
 Single static binary. Local-first — no network, no API keys, nothing leaves
 your machine.
 
----
+## Install
 
-## Why it's not just a file copy
+```sh
+cargo install --locked --path .
+```
+
+For a published build, download the ZIP for your OS and CPU plus `SHA256SUMS`
+and `provenance.jsonl` from the same GitHub release. Obtain the reviewed commit
+from the release tag independently. Before extracting, use a recent GitHub CLI:
+
+```sh
+gh attestation verify "$ARCHIVE" --bundle provenance.jsonl --repo BitterSecurity/portage \
+  --source-ref refs/heads/main --source-digest "$REVIEWED_COMMIT" \
+  --signer-workflow BitterSecurity/portage/.github/workflows/distribution.yml
+```
+
+Extract into a new directory. On Unix, run `chmod +x portage`. Place the binary
+on PATH and run `portage doctor`. The distribution workflow tests an isolated
+install, uninstall and extraction on Linux, Windows and macOS. Only an explicit
+dispatch on the reviewed main commit can publish a new GitHub version. Native
+checks must pass first. These are not Apple notarization or Windows code signatures.
+
+<details>
+<summary><b>Why it's not just a file copy</b></summary>
+<br>
+
+**Carry an AI coding-agent session from one harness to another — and resume it
+natively on the other side.**
+
+You hit a wall in one tool: a quota limit, a bug the other model debugs better,
+a teammate on a different agent. Today you re-explain everything. `portage`
+finds the session you mean, converts it, and writes it into the target tool's
+own store so its `--resume` lists and continues it.
+
+> The name is the act of carrying a canoe overland between two rivers.
+
+### Why it's not just a file copy
 
 Two different problems, and portage handles both:
 
@@ -39,7 +85,13 @@ Two different problems, and portage handles both:
 Both are backed by research and real-install validation — see
 [`docs/superpowers/specs/`](docs/superpowers/specs/).
 
-## Status
+</details>
+
+<details>
+<summary><b>Supported tools and verification</b></summary>
+<br>
+
+### Status
 
 | harness      | source | target | verification |
 |--------------|:------:|:------:|--------------|
@@ -69,29 +121,13 @@ writes into a live store risk corruption): Goose, Hermes, OpenClaw. Amp
 (cloud-authoritative) and Aider (no session/resume) can only ever be read
 sources. Adding a harness is one `reader` + `writer` (+ `registrar`).
 
-## Install
+</details>
 
-```sh
-cargo install --locked --path .
-```
+<details>
+<summary><b>Usage, modes, history and reports</b></summary>
+<br>
 
-For a published build, download the ZIP for your OS and CPU plus `SHA256SUMS`
-and `provenance.jsonl` from the same GitHub release. Obtain the reviewed commit
-from the release tag independently. Before extracting, use a recent GitHub CLI:
-
-```sh
-gh attestation verify "$ARCHIVE" --bundle provenance.jsonl --repo BitterSecurity/portage \
-  --source-ref refs/heads/main --source-digest "$REVIEWED_COMMIT" \
-  --signer-workflow BitterSecurity/portage/.github/workflows/distribution.yml
-```
-
-Extract into a new directory. On Unix, run `chmod +x portage`. Place the binary
-on PATH and run `portage doctor`. The distribution workflow tests an isolated
-install, uninstall and extraction on Linux, Windows and macOS. Only an explicit
-dispatch on the reviewed main commit can publish a new GitHub version. Native
-checks must pass first. These are not Apple notarization or Windows code signatures.
-
-## Usage
+### Usage
 
 ```sh
 portage doctor                         # offline installation report (JSON)
@@ -105,7 +141,7 @@ portage integrity <original> <converted> --from codex --to claude-code # JSON co
 portage convert <path>   --from codex --to claude-code --cwd "$PWD"
 ```
 
-### Installation diagnostics
+#### Installation diagnostics
 
 `portage doctor` prints a versioned, sanitized JSON report without accessing
 sessions, creating directories or database files, using the network, or running
@@ -126,7 +162,7 @@ or Windows' other search locations. File permissions do not guarantee that the
 current user can execute a file. The report cannot prove harness availability,
 session compatibility, or a native resume.
 
-### Shareable diagnostics
+#### Shareable diagnostics
 
 Run `portage diagnose <session-path> --from omp --format json` to produce an
 offline support report on stdout without writing, fetching, or sending anything.
@@ -150,7 +186,7 @@ or unparseable format selection falls back to JSON. These reports omit details
 needed to identify an offending input, so investigate locally with `inspect`
 only when it is safe to expose the session.
 
-### Local conversation history
+#### Local conversation history
 
 History is opt-in: it never discovers or automatically collects sessions. Select
 only standalone conversation files, not authentication files, credentials,
@@ -189,7 +225,7 @@ invalid arguments exit 2, other failures exit 1. Other operating systems report
 `unsupported_os`. There is no deletion or retention policy: manage the private
 store yourself.
 
-### Migration integrity report
+#### Migration integrity report
 
 `portage integrity <original> <converted> --from <harness> --to <harness>`
 reads two existing session files and prints a sanitized, standalone JSON report.
@@ -223,7 +259,7 @@ including differences; exit 1 reports `unsupported_source`,
 `invalid_arguments`. Errors contain no offending values. The command always
 emits JSON, independent of `PORTAGE_FORMAT`.
 
-### Finding a session (even vaguely)
+#### Finding a session (even vaguely)
 
 You rarely remember the file path. Describe the session instead — `find` reads
 each candidate and prints a one-line summary (task · files · tools), ranked by
@@ -238,14 +274,14 @@ portage convert --from codex --to claude-code --latest --cwd "$PWD"
 `--cwd` matters for Claude Code: resume only finds the session when the
 encoded-cwd directory matches where you launch `claude`.
 
-### Modes
+#### Modes
 
 - `--mode handoff` (default) — compact action-preserving briefing + recent
   turns. Reasoning and stale tool output dropped; secrets redacted. Best for
   *continuing work*.
 - `--mode replay` — faithful 1:1 of every message, for archival/debugging.
 
-### Workspace context
+#### Workspace context
 
 Both modes carry a **workspace snapshot** of the source work tree, captured at
 convert time: repo/remote, branch @ HEAD, uncommitted files, recent commits.
@@ -254,7 +290,7 @@ without stale file contents (files live on disk; the brief points at them).
 Non-git directories simply omit the section. `--cwd` overrides the tree
 inspected, and doubles as the resume directory.
 
-### Output format
+#### Output format
 
 Commands other than `doctor`, `integrity`, and `history` render the same way by default: **TOON** (Token-Oriented Object
 Notation, tab-delimited) — uniform tables at ~30–55% fewer tokens than JSON
@@ -275,7 +311,13 @@ hits[2	]{terms	modified	title	cwd	summary	locator}:
 `convert` prints `target_session_id`, the exact `resume:` command, artifacts,
 and conversion notes in the same format (notes also go to stderr as `•` lines).
 
-## Thin wrappers: MCP + skill
+</details>
+
+<details>
+<summary><b>MCP server and skill</b></summary>
+<br>
+
+### Thin wrappers: MCP + skill
 
 The CLI is the whole product; these make it one step from inside an agent.
 
@@ -295,7 +337,13 @@ model that is already there does the semantic judgment.
 harness's skills directory (e.g. `~/.claude/skills/portage/`) to teach the
 find → convert flow.
 
-## Platforms
+</details>
+
+<details>
+<summary><b>Platforms and limits</b></summary>
+<br>
+
+### Platforms
 
 OMP sessions are discovered under `~/.omp/agent/sessions`; set
 `PORTAGE_OMP_SESSIONS_DIR` to the sessions directory for a profile or custom
@@ -317,13 +365,19 @@ platform and architecture, package version, test scope, and outcome. Consult
 the artifacts for actual per-commit results; a configured runner is not itself
 proof of a passing run or of native resume in an installed harness.
 
-## What doesn't transfer
+### What doesn't transfer
 
 Reported, never silently dropped: per-turn model switches, sandbox posture,
 thread branching (flattened), reasoning (summary text only; dropped entirely in
 handoff). Open tool calls and queued input are carried into the resume brief.
 
-## Development
+</details>
+
+<details>
+<summary><b>Development</b></summary>
+<br>
+
+### Development
 
 ```sh
 cargo test        # synthetic fixtures + a real-schema opencode read + find ranking
@@ -331,6 +385,8 @@ cargo test        # synthetic fixtures + a real-schema opencode read + find rank
 
 Design and research notes live in
 [`docs/superpowers/specs/`](docs/superpowers/specs/).
+
+</details>
 
 ## License
 
