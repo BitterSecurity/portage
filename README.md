@@ -54,7 +54,7 @@ install, uninstall and extraction on Linux, Windows and macOS. Only an explicit
 dispatch on the reviewed main commit can publish a new GitHub version. Native
 checks must pass first. These are not Apple notarization or Windows code signatures.
 
-<details>
+<details open>
 <summary><b>Why it's not just a file copy</b></summary>
 <br>
 
@@ -87,7 +87,7 @@ Both are backed by research and real-install validation — see
 
 </details>
 
-<details>
+<details open>
 <summary><b>Supported tools and verification</b></summary>
 <br>
 
@@ -123,7 +123,7 @@ sources. Adding a harness is one `reader` + `writer` (+ `registrar`).
 
 </details>
 
-<details>
+<details open>
 <summary><b>Usage, modes, history and reports</b></summary>
 <br>
 
@@ -339,7 +339,7 @@ find → convert flow.
 
 </details>
 
-<details>
+<details open>
 <summary><b>Platforms and limits</b></summary>
 <br>
 
